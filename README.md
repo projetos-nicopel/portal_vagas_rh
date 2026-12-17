@@ -78,7 +78,7 @@ Ao publicar uma vaga, um registro por inscrito entra na tabela `email_fila` e a 
 ## Segurança (resumo)
 
 - Dados da API são escapados antes de ir para o HTML (site e e-mails).
-- CSP/headers via `helmet`, CORS restrito, rate limit e corpo JSON limitado a 100 KB.
+- CSP/headers via `helmet` (scripts só do próprio site, sem JS inline nem `onclick`; estilos inline ainda liberados), CORS restrito, rate limit e corpo JSON limitado a 100 KB. Ao criar uma página nova, ponha o JS em `frontend/assets/` e use `addEventListener`, senão a CSP bloqueia.
 - Verificação de certificado ligada para Postgres e SMTP (há variáveis para desligar só se o provedor exigir).
 - Descadastro da newsletter exige token HMAC.
 
@@ -94,3 +94,9 @@ backend/
   src/utils/               escape de HTML, token de descadastro, validação
   frontend/                páginas e assets
 ```
+
+## Contribuindo
+
+- Trabalhe em uma branch e abra um Pull Request para a `main`.
+- Mensagens de commit: uma primeira linha curta no imperativo dizendo **o que mudou e onde** (por exemplo `Corrige exclusão de vaga sem registro no Pipefy` ou `Adiciona filtro por setor`), e, se precisar, um corpo explicando o porquê. Evite mensagens como "Atualizado" ou "Correção".
+- Toda variável de ambiente nova entra em `backend/.env.example` e na seção correspondente deste README.

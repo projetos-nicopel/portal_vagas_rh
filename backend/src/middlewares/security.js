@@ -28,9 +28,10 @@ export const helmetMiddleware = () =>
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
-        // O frontend usa <script> e handlers inline; o escape de HTML é a defesa principal contra XSS.
-        scriptSrc: ["'self'", "'unsafe-inline'"],
-        scriptSrcAttr: ["'unsafe-inline'"],
+        // Sem scripts nem handlers inline: só arquivos do próprio site.
+        scriptSrc: ["'self'"],
+        scriptSrcAttr: ["'none'"],
+        // Estilos inline continuam liberados (atributos style="..." são usados nas páginas).
         styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
         fontSrc: ["'self'", "https://fonts.gstatic.com"],
         imgSrc: ["'self'", "data:", "https://i.ibb.co"],
