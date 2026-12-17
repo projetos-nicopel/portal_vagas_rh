@@ -1,16 +1,4 @@
-import fetch from "node-fetch";
-import dotenv from "dotenv";
-import path from "path";
-import { fileURLToPath } from "url";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-dotenv.config({ path: path.join(__dirname, "../../.env") });
-
-// Ajuste técnico para o fetch funcionar nas funções do Pipefy (caso de ambiente)
-if (!globalThis.fetch) {
-    globalThis.fetch = fetch;
-}
+// Usa o fetch nativo do Node (18+). O .env é carregado por ./env.js no ponto de entrada.
 
 const PIPEFY_CLIENT_ID = process.env.PIPEFY_CLIENT_ID || "";
 const PIPEFY_CLIENT_SECRET = process.env.PIPEFY_CLIENT_SECRET || "";
@@ -19,7 +7,19 @@ const PIPEFY_VAGAS_TABLE_ID = process.env.PIPEFY_VAGAS_TABLE_ID || "";
 const PIPEFY_VAGA_FIELD_CARGO = process.env.PIPEFY_VAGA_FIELD_CARGO || "cargo";
 const PIPEFY_VAGA_FIELD_DEPARTAMENTO = process.env.PIPEFY_VAGA_FIELD_DEPARTAMENTO || "departamento";
 
-const REQUEST_TIMEOUT_MS = 15000;
+const REQUEST_TIMEOUT_MS = Number(process.env.PIPEFY_TIMEOUT_MS) > 0 ? Number(process.env.PIPEFY_TIMEOUT_MS) : 15000;
+
+// fetch com limite de tempo e mensagem de erro clara.
+async function fetchComTimeout(url, opcoes) {
+  try {
+    return await fetch(url, { ...opcoes, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  } catch (err) {
+    if (err?.name === "TimeoutError" || err?.name === "AbortError") {
+      throw new Error(`O Pipefy não respondeu em ${Math.round(REQUEST_TIMEOUT_MS / 1000)} s.`);
+    }
+    throw new Error(`Falha de rede ao falar com o Pipefy: ${err?.cause?.code || err?.message}`);
+  }
+}
 
 // Só sincroniza quando a integração está configurada.
 export const pipefyConfigurado = () =>
@@ -40,7 +40,7 @@ export async function getPipefyAccessToken() {
     client_id: PIPEFY_CLIENT_ID,
     client_secret: PIPEFY_CLIENT_SECRET
   });
-  const resp = await fetch(PIPEFY_TOKEN_URL, { method: "POST", body, timeout: REQUEST_TIMEOUT_MS });
+  const resp = await fetchComTimeout(PIPEFY_TOKEN_URL, { method: "POST", body });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok || !data.access_token) {
     throw new Error(`Falha ao autenticar no Pipefy (HTTP ${resp.status}).`);
@@ -52,11 +52,10 @@ export async function getPipefyAccessToken() {
 
 export async function pipefyRequest(query) {
   const token = await getPipefyAccessToken();
-  const resp = await fetch("https://api.pipefy.com/graphql", {
+  const resp = await fetchComTimeout("https://api.pipefy.com/graphql", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ query }),
-    timeout: REQUEST_TIMEOUT_MS
+    body: JSON.stringify({ query })
   });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok && !data.errors) throw new Error(`Pipefy respondeu HTTP ${resp.status}.`);

@@ -8,7 +8,7 @@ Portal público de vagas com painel para o RH. Quem publica uma vaga no painel d
 
 ## Stack
 
-- Backend: Node.js (ESM), Express 4, Postgres (`pg`), JWT, Nodemailer, `helmet` e `express-rate-limit`.
+- Backend: Node.js 18+ (ESM), Express 4, Postgres (`pg`), JWT, Nodemailer, `helmet` e `express-rate-limit`.
 - Frontend: HTML/CSS/JS puro, servido pelo próprio Express (`backend/frontend/`).
 - Deploy: Render.
 

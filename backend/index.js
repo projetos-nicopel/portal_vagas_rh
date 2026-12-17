@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import './src/config/env.js'; // precisa ser o primeiro import: carrega o .env
 import path from "path";
 import { fileURLToPath } from "url";
 import express from "express";
