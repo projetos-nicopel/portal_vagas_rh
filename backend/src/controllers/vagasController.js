@@ -1,5 +1,6 @@
 import pool from "../config/db.js";
-import { createPipefyJobRecord, updatePipefyJobRecord, deletePipefyJobRecord } from "../config/pipefy.js";
+import { deletePipefyJobRecord, pipefyConfigurado, erroRegistroNaoEncontrado } from "../config/pipefy.js";
+import { sincronizarVaga, sincronizarPendentes, marcarPendente } from "../services/pipefySync.js";
 import { enviarAvisoNovaVaga } from "../config/mail.js";
 import { idValido, textoObrigatorio, textoOpcional } from "../utils/validacao.js";
 
@@ -30,9 +31,26 @@ const erroInterno = (res, contexto, e) => {
   res.status(500).json({ error: "Erro interno do servidor." });
 };
 
+// A listagem pública não expõe dados internos de integração (pipefy_*).
+const COLUNAS_PUBLICAS = `id, titulo, setor, atividades, beneficios, experiencia, funcao, tipo_emprego,
+  setores_vaga, requisitos, competencias, remuneracao, created_at`;
+
+export const listarVagasAdmin = async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT ${COLUNAS_PUBLICAS}, pipefy_record_id, pipefy_sync_status, pipefy_sync_error,
+              pipefy_sync_attempts, pipefy_synced_at
+         FROM vagas ORDER BY id DESC`
+    );
+    res.json({ vagas: rows, pipefyAtivo: pipefyConfigurado() });
+  } catch (e) {
+    erroInterno(res, "Erro ao listar vagas (admin)", e);
+  }
+};
+
 export const listarVagas = async (req, res) => {
   try {
-    const { rows } = await pool.query("SELECT * FROM vagas ORDER BY id DESC");
+    const { rows } = await pool.query(`SELECT ${COLUNAS_PUBLICAS} FROM vagas ORDER BY id DESC`);
     res.json({ vagas: rows });
   } catch (e) {
     erroInterno(res, "Erro ao listar vagas", e);
@@ -54,12 +72,12 @@ export const criarVaga = async (req, res) => {
       `INSERT INTO vagas (
         titulo, setor, atividades, requisitos, competencias, 
         remuneracao, beneficios, experiencia, funcao, 
-        tipo_emprego, setores_vaga
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+        tipo_emprego, setores_vaga, pipefy_sync_status
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
       [
         titulo, setor, atividades, requisitos, competencias, 
         remuneracao, beneficios, experiencia, funcao, 
-        tipo_emprego, setores_vaga
+        tipo_emprego, setores_vaga, pipefyConfigurado() ? "pendente" : null
       ]
     );
     
@@ -69,16 +87,8 @@ export const criarVaga = async (req, res) => {
     // --- Processos em Segundo Plano (Não bloqueiam a resposta) ---
     
     // 1. Pipefy
-    (async () => {
-      try {
-        const pipefyRecordId = await createPipefyJobRecord({ titulo, setor });
-        if (pipefyRecordId) {
-          await pool.query("UPDATE vagas SET pipefy_record_id = $1 WHERE id = $2", [pipefyRecordId, vagaId]);
-        }
-      } catch (err) {
-        console.error("Erro assíncrono ao criar record no Pipefy:", err);
-      }
-    })();
+    // Em caso de falha a vaga fica com status "erro" e é reenviada pela retentativa automática.
+    sincronizarVaga(vagaId).catch((e) => console.error("Pipefy: erro inesperado:", e.message));
 
     // 2. Email Marketing
     (async () => {
@@ -111,19 +121,13 @@ export const editarVaga = async (req, res) => {
       experiencia, funcao, tipo_emprego, setores_vaga 
     } = dados;
 
-    const { rows: current } = await pool.query("SELECT pipefy_record_id FROM vagas WHERE id = $1", [id]);
+    const { rows: current } = await pool.query(
+      "SELECT pipefy_record_id, pipefy_sync_status FROM vagas WHERE id = $1", [id]
+    );
     if (current.length === 0) return res.status(404).json({ error: "Vaga não encontrada." });
-    
-    // --- Sincronização Pipefy ---
-    try {
-      if (current[0]?.pipefy_record_id) {
-        await updatePipefyJobRecord(current[0].pipefy_record_id, { titulo, setor });
-      }
-    } catch (pipefyErr) {
-      console.error("Erro ao atualizar no Pipefy:", pipefyErr);
-    }
 
-    await pool.query(
+    // O banco é a fonte da verdade: grava primeiro e depois replica no Pipefy.
+    const { rowCount } = await pool.query(
       `UPDATE vagas SET 
         titulo=$1, setor=$2, atividades=$3, requisitos=$4, 
         competencias=$5, remuneracao=$6, beneficios=$7, 
@@ -135,7 +139,14 @@ export const editarVaga = async (req, res) => {
         tipo_emprego, setores_vaga, id
       ]
     );
-    res.json({ ok: true });
+    if (rowCount === 0) return res.status(404).json({ error: "Vaga não encontrada." });
+
+    // Vagas legadas sem registro no Pipefy só entram na integração pelo botão manual.
+    const participaDoPipefy = current[0].pipefy_record_id || ["pendente", "erro"].includes(current[0].pipefy_sync_status);
+    if (!participaDoPipefy) return res.json({ ok: true, pipefy: { status: "nao_sincronizada" } });
+
+    const pipefy = await sincronizarVaga(id);
+    res.json({ ok: true, pipefy });
   } catch (e) {
     erroInterno(res, "Erro ao editar vaga", e);
   }
@@ -149,18 +160,54 @@ export const excluirVaga = async (req, res) => {
     const { rows: current } = await pool.query("SELECT pipefy_record_id FROM vagas WHERE id = $1", [id]);
     if (current.length === 0) return res.status(404).json({ error: "Vaga não encontrada." });
     
-    // --- Sincronização Pipefy ---
-    try {
-      if (current[0]?.pipefy_record_id) {
+    // Remove no Pipefy primeiro: se falhar, a vaga continua no banco e pode ser tentada de novo,
+    // em vez de deixar um registro órfão no Pipefy. "?forcar=true" exclui só localmente.
+    const forcar = req.query.forcar === "true";
+    if (current[0].pipefy_record_id && !forcar) {
+      try {
         await deletePipefyJobRecord(current[0].pipefy_record_id);
+      } catch (pipefyErr) {
+        if (!erroRegistroNaoEncontrado(pipefyErr)) {
+          console.error("Pipefy: falha ao excluir registro:", pipefyErr.message);
+          return res.status(502).json({
+            error: "Não foi possível remover a vaga no Pipefy. Tente novamente ou exclua apenas no portal.",
+            podeForcar: true
+          });
+        }
       }
-    } catch (pipefyErr) {
-      console.error("Erro ao excluir no Pipefy:", pipefyErr);
     }
 
     await pool.query("DELETE FROM vagas WHERE id = $1", [id]);
     res.json({ ok: true });
   } catch (e) {
     erroInterno(res, "Erro ao excluir vaga", e);
+  }
+};
+
+// Reenvio manual de uma vaga para o Pipefy (inclui vagas legadas sem registro).
+export const sincronizarVagaManual = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!idValido(id)) return res.status(400).json({ error: "ID inválido." });
+    if (!pipefyConfigurado()) return res.status(503).json({ error: "Integração com o Pipefy não está configurada." });
+    const { rowCount } = await pool.query("SELECT 1 FROM vagas WHERE id = $1", [id]);
+    if (rowCount === 0) return res.status(404).json({ error: "Vaga não encontrada." });
+
+    await marcarPendente(id);
+    const pipefy = await sincronizarVaga(id);
+    res.status(pipefy.status === "ok" ? 200 : 502).json({ ok: pipefy.status === "ok", pipefy });
+  } catch (e) {
+    erroInterno(res, "Erro ao sincronizar vaga", e);
+  }
+};
+
+// Reenvio de todas as vagas pendentes/com erro.
+export const sincronizarPendentesManual = async (req, res) => {
+  try {
+    if (!pipefyConfigurado()) return res.status(503).json({ error: "Integração com o Pipefy não está configurada." });
+    await pool.query("UPDATE vagas SET pipefy_sync_attempts = 0 WHERE pipefy_sync_status = 'erro'");
+    res.json({ ok: true, ...(await sincronizarPendentes({ limite: 50 })) });
+  } catch (e) {
+    erroInterno(res, "Erro ao sincronizar pendentes", e);
   }
 };

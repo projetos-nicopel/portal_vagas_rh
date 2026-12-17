@@ -4,6 +4,7 @@ import { fileURLToPath } from "url";
 import express from "express";
 import { initDb } from "./src/config/db.js";
 import apiRoutes from "./src/routes/api.js";
+import { iniciarRetentativaPipefy } from "./src/services/pipefySync.js";
 import { corsMiddleware, helmetMiddleware, apiLimiter, erroHandler } from "./src/middlewares/security.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -30,6 +31,7 @@ app.use(erroHandler);
 initDb().then(() => {
   const port = process.env.PORT || 3000;
   app.listen(port, () => console.log(`🚀 Servidor rodando em http://localhost:${port}`));
+  iniciarRetentativaPipefy();
 }).catch((err) => {
   console.error("Falha ao iniciar:", err);
   process.exit(1);
