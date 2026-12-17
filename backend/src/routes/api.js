@@ -2,7 +2,7 @@ import { Router } from "express";
 import { login } from "../controllers/authController.js";
 import {
   listarVagas, listarVagasAdmin, criarVaga, editarVaga, excluirVaga,
-  sincronizarVagaManual, sincronizarPendentesManual
+  sincronizarVagaManual, sincronizarPendentesManual, resumoEmails
 } from "../controllers/vagasController.js";
 import { inscrever, desinscrever } from "../controllers/newsletterController.js";
 import { authMiddleware } from "../middlewares/authMiddleware.js";
@@ -19,6 +19,7 @@ router.get("/vagas", listarVagas);
 // Rotas Protegidas (Exigem Token JWT)
 router.post("/vagas", authMiddleware, criarVaga);
 router.get("/admin/vagas", authMiddleware, listarVagasAdmin);
+router.get("/admin/emails", authMiddleware, resumoEmails);
 router.post("/vagas/sincronizar-pipefy", authMiddleware, sincronizarPendentesManual);
 router.post("/vagas/:id/sincronizar-pipefy", authMiddleware, sincronizarVagaManual);
 router.put("/vagas/:id", authMiddleware, editarVaga);
