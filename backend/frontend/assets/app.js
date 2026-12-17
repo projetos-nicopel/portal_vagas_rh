@@ -3,6 +3,8 @@ let vagas = [];
 let termoPesquisa = "";
 
 const $ = (id) => document.getElementById(id);
+// Escapa texto vindo da API antes de inserir em innerHTML (evita XSS armazenado).
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 function startIntermediaryLoading() {
     const overlay = $("loading-overlay");
@@ -107,15 +109,15 @@ function openVacancyModal(v) {
                     const headerText = parts[0].trim();
                     const remainingText = parts.slice(1).join(":").trim();
                     
-                    htmlContent += `<h3>${headerText}</h3>`;
+                    htmlContent += `<h3>${esc(headerText)}</h3>`;
                     if (remainingText) {
-                        htmlContent += `<ul><li>${remainingText}</li>`;
+                        htmlContent += `<ul><li>${esc(remainingText)}</li>`;
                         inList = true;
                     }
                 } else {
                     // Caso cabeçalho normal
                     const headerText = line.replace(/:$/, "");
-                    htmlContent += `<h3>${headerText}</h3>`;
+                    htmlContent += `<h3>${esc(headerText)}</h3>`;
                 }
             } else {
                 if (!inList) {
@@ -123,7 +125,7 @@ function openVacancyModal(v) {
                     inList = true;
                 }
                 const cleanLine = line.replace(/^[-*•]\s*/, "");
-                htmlContent += `<li>${cleanLine}</li>`;
+                htmlContent += `<li>${esc(cleanLine)}</li>`;
             }
         });
 
@@ -186,7 +188,7 @@ function renderVagas() {
                     <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"/></svg>
                 </div>
                 <h3 style="color: var(--text); margin: 0 0 10px;">Ops!</h3>
-                <p style="margin: 0;">${msg}</p>
+                <p style="margin: 0;">${esc(msg)}</p>
             </div>
         `;
         return;
@@ -198,9 +200,9 @@ function renderVagas() {
         // Mostra Título, Setor e a Função resumida no card
         art.innerHTML = `
             <div>
-                <span class="setor">${v.setor || 'Geral'}</span>
-                <h3>${v.titulo}</h3>
-                <p style="font-size: 0.85rem; color: var(--muted);">${v.funcao || ''}</p>
+                <span class="setor">${esc(v.setor || 'Geral')}</span>
+                <h3>${esc(v.titulo)}</h3>
+                <p style="font-size: 0.85rem; color: var(--muted);">${esc(v.funcao || '')}</p>
             </div>
         `;
         art.onclick = () => openVacancyModal(v);

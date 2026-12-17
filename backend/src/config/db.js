@@ -6,7 +6,11 @@ const { Pool } = pkg;
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: process.env.PGSSL === "false" ? false : { rejectUnauthorized: false }
+  // Verifica o certificado do servidor por padrão. Se o seu provedor usar certificado
+  // autoassinado, defina PGSSL_REJECT_UNAUTHORIZED=false (ou PGSSL=false para desligar o SSL).
+  ssl: process.env.PGSSL === "false"
+    ? false
+    : { rejectUnauthorized: process.env.PGSSL_REJECT_UNAUTHORIZED !== "false" }
 });
 
 export const initDb = async () => {

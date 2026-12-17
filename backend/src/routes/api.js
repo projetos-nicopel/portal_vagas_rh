@@ -3,13 +3,14 @@ import { login } from "../controllers/authController.js";
 import { listarVagas, criarVaga, editarVaga, excluirVaga } from "../controllers/vagasController.js";
 import { inscrever, desinscrever } from "../controllers/newsletterController.js";
 import { authMiddleware } from "../middlewares/authMiddleware.js";
+import { loginLimiter, newsletterLimiter } from "../middlewares/security.js";
 
 const router = Router();
 
 // Rota Pública
-router.post("/login", login);
-router.post("/newsletter", inscrever);
-router.get("/newsletter/unsubscribe", desinscrever);
+router.post("/login", loginLimiter, login);
+router.post("/newsletter", newsletterLimiter, inscrever);
+router.get("/newsletter/unsubscribe", newsletterLimiter, desinscrever);
 router.get("/vagas", listarVagas);
 
 // Rotas Protegidas (Exigem Token JWT)
