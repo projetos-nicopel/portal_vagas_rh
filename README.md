@@ -73,6 +73,7 @@ Ao publicar uma vaga, um registro por inscrito entra na tabela `email_fila` e a 
 - A fila é gravada no banco: se o servidor reiniciar, os envios pendentes continuam de onde pararam.
 - Sem SMTP configurado nada é enviado e os avisos ficam `pendente` até a configuração ser corrigida.
 - Itens `enviado`/`cancelado` são apagados após 30 dias.
+- **Modo de teste:** com `EMAIL_APENAS_PARA=voce@exemplo.com` (vários, separados por vírgula) o aviso só entra na fila para esses endereços, e eles precisam estar inscritos na newsletter. Remova a variável para voltar a avisar todos.
 - O worker assume **uma única instância** do servidor. Com várias instâncias seria preciso travar os lotes (por exemplo, `FOR UPDATE SKIP LOCKED`).
 
 ## Segurança (resumo)

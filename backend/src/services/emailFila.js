@@ -14,12 +14,29 @@ let processando = false;
 let avisouSemSmtp = false;
 
 /** Enfileira o aviso da vaga para todos os inscritos atuais. Devolve quantos entraram na fila. */
+// Modo de teste: com EMAIL_APENAS_PARA definido (e-mails separados por vírgula),
+// o aviso de vaga só é enfileirado para esses endereços. Vazio = todos os inscritos.
+function apenasPara() {
+  return (process.env.EMAIL_APENAS_PARA || "")
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+}
+
 export async function enfileirarAvisoVaga(titulo, setor) {
-  const { rowCount } = await pool.query(
-    `INSERT INTO email_fila (email, vaga_titulo, vaga_setor)
-     SELECT email, $1::text, $2::text FROM newsletter`,
-    [titulo, setor]
-  );
+  const filtro = apenasPara();
+  const { rowCount } = filtro.length
+    ? await pool.query(
+        `INSERT INTO email_fila (email, vaga_titulo, vaga_setor)
+         SELECT email, $1::text, $2::text FROM newsletter
+          WHERE lower(email) = ANY($3::text[])`,
+        [titulo, setor, filtro]
+      )
+    : await pool.query(
+        `INSERT INTO email_fila (email, vaga_titulo, vaga_setor)
+         SELECT email, $1::text, $2::text FROM newsletter`,
+        [titulo, setor]
+      );
   return rowCount;
 }
 
