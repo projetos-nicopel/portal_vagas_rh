@@ -370,3 +370,10 @@ button, .btn {
 }
 body.dark .sun-icon { display: block !important; }
 body:not(.dark) .moon-icon { display: block !important; }
+
+/* Estado da sincronização com o Pipefy */
+.pipefy-badge { display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 999px; font-size: 0.7rem; font-weight: 600; vertical-align: middle; }
+.pipefy-badge.ok { background: #e6f6e6; color: #1b6b1b; }
+.pipefy-badge.pendente { background: #fff4d6; color: #7a5b00; }
+.pipefy-badge.erro { background: #fde4e4; color: #a32121; cursor: help; }
+.pipefy-badge.legado { background: #ececec; color: #555; }

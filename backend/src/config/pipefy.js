@@ -19,6 +19,16 @@ const PIPEFY_VAGAS_TABLE_ID = process.env.PIPEFY_VAGAS_TABLE_ID || "";
 const PIPEFY_VAGA_FIELD_CARGO = process.env.PIPEFY_VAGA_FIELD_CARGO || "cargo";
 const PIPEFY_VAGA_FIELD_DEPARTAMENTO = process.env.PIPEFY_VAGA_FIELD_DEPARTAMENTO || "departamento";
 
+const REQUEST_TIMEOUT_MS = 15000;
+
+// Só sincroniza quando a integração está configurada.
+export const pipefyConfigurado = () =>
+  Boolean(PIPEFY_CLIENT_ID && PIPEFY_CLIENT_SECRET && PIPEFY_VAGAS_TABLE_ID);
+
+// Erro de "registro inexistente" no Pipefy (já removido por lá).
+export const erroRegistroNaoEncontrado = (err) =>
+  /not found|n[aã]o encontrad|record.*(exist|found)/i.test(err?.message || "");
+
 let pipefyAccessTokenCache = null;
 let pipefyAccessTokenExpiresAt = 0;
 
@@ -30,8 +40,11 @@ export async function getPipefyAccessToken() {
     client_id: PIPEFY_CLIENT_ID,
     client_secret: PIPEFY_CLIENT_SECRET
   });
-  const resp = await fetch(PIPEFY_TOKEN_URL, { method: "POST", body });
-  const data = await resp.json();
+  const resp = await fetch(PIPEFY_TOKEN_URL, { method: "POST", body, timeout: REQUEST_TIMEOUT_MS });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || !data.access_token) {
+    throw new Error(`Falha ao autenticar no Pipefy (HTTP ${resp.status}).`);
+  }
   pipefyAccessTokenCache = data.access_token;
   pipefyAccessTokenExpiresAt = now + (data.expires_in - 60) * 1000;
   return pipefyAccessTokenCache;
@@ -42,9 +55,11 @@ export async function pipefyRequest(query) {
   const resp = await fetch("https://api.pipefy.com/graphql", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ query })
+    body: JSON.stringify({ query }),
+    timeout: REQUEST_TIMEOUT_MS
   });
-  const data = await resp.json();
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok && !data.errors) throw new Error(`Pipefy respondeu HTTP ${resp.status}.`);
   if (data.errors) throw new Error(data.errors[0].message);
   return data.data;
 }

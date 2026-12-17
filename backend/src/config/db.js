@@ -31,6 +31,10 @@ export const initDb = async () => {
         competencias TEXT,
         remuneracao TEXT,
         pipefy_record_id TEXT, 
+        pipefy_sync_status TEXT,
+        pipefy_sync_error TEXT,
+        pipefy_sync_attempts INT NOT NULL DEFAULT 0,
+        pipefy_synced_at TIMESTAMPTZ,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now()
       );
 
@@ -61,6 +65,11 @@ export const initDb = async () => {
         IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='vagas' AND column_name='pipefy_record_id') THEN
           ALTER TABLE vagas ADD COLUMN pipefy_record_id TEXT;
         END IF;
+        -- Controle de sincronização com o Pipefy: status NULL = vaga legada (não sincroniza sozinha)
+        ALTER TABLE vagas ADD COLUMN IF NOT EXISTS pipefy_sync_status TEXT;
+        ALTER TABLE vagas ADD COLUMN IF NOT EXISTS pipefy_sync_error TEXT;
+        ALTER TABLE vagas ADD COLUMN IF NOT EXISTS pipefy_sync_attempts INT NOT NULL DEFAULT 0;
+        ALTER TABLE vagas ADD COLUMN IF NOT EXISTS pipefy_synced_at TIMESTAMPTZ;
       END $$;
 
       CREATE TABLE IF NOT EXISTS newsletter (
