@@ -1,4 +1,6 @@
 import nodemailer from "nodemailer";
+import { escapeHtml } from "../utils/escapeHtml.js";
+import { gerarTokenDescadastro } from "../utils/unsubscribeToken.js";
 
 // Configuração do transportador de e-mail usando Nodemailer
 // Em produção, isso deve ser configurado no .env com os dados do seu provedor SMTP (Gmail, SendGrid, Hostinger, etc)
@@ -22,10 +24,13 @@ export const transporter = nodemailer.createTransport({
   socketTimeout: 20000,     // 20 segundos de timeout de socket
   family: 4,                // Força o uso de IPv4 (muito importante para evitar timeouts em nuvem)
   tls: {
-    rejectUnauthorized: false // Ajuda em alguns ambientes de rede restritos
+    // Verifica o certificado do servidor SMTP por padrão.
+    // Só desative (SMTP_TLS_REJECT_UNAUTHORIZED=false) se o provedor usar certificado autoassinado.
+    rejectUnauthorized: process.env.SMTP_TLS_REJECT_UNAUTHORIZED !== 'false'
   },
-  debug: true, // Adiciona logs detalhados do SMTP
-  logger: true  // Mostra a conversa com o servidor no console
+  // Logs detalhados do SMTP expõem e-mails dos inscritos: só com SMTP_DEBUG=true.
+  debug: process.env.SMTP_DEBUG === 'true',
+  logger: process.env.SMTP_DEBUG === 'true'
 });
 
 // Função para enviar os avisos de novas vagas em cópia oculta (BCC)
@@ -35,7 +40,9 @@ export const enviarAvisoNovaVaga = async (listaEmails, tituloVaga, setor) => {
   console.log(`Iniciando envio individual para ${listaEmails.length} inscritos...`);
   
   // Para cada e-mail, enviamos uma mensagem individual para que possamos personalizar o link de descadastro
+  const baseUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
   const promises = listaEmails.map(async (email) => {
+    const linkDescadastro = `${baseUrl}/api/newsletter/unsubscribe?email=${encodeURIComponent(email)}&token=${gerarTokenDescadastro(email)}`;
     const mailOptions = {
       from: `"Portal de Vagas Nicopel" <${process.env.SMTP_USER || 'no-reply@nicopel.com'}>`,
       to: email, // Envio direto
@@ -47,8 +54,8 @@ export const enviarAvisoNovaVaga = async (listaEmails, tituloVaga, setor) => {
           <p>A Nicopel acabou de publicar uma nova oportunidade de carreira que pode ser do seu interesse.</p>
           
           <div style="background-color: #f9f9f9; padding: 15px; border-left: 5px solid #b8e900; margin: 20px 0;">
-            <h3 style="margin-top: 0;">${tituloVaga}</h3>
-            <p><strong>Departamento:</strong> ${setor}</p>
+            <h3 style="margin-top: 0;">${escapeHtml(tituloVaga)}</h3>
+            <p><strong>Departamento:</strong> ${escapeHtml(setor)}</p>
           </div>
 
           <p>Acesse o nosso portal para ler as responsabilidades, requisitos e se candidatar pelo Pipefy.</p>
@@ -56,18 +63,17 @@ export const enviarAvisoNovaVaga = async (listaEmails, tituloVaga, setor) => {
 
           <p style="margin-top: 30px; font-size: 11px; color: #777; border-top: 1px solid #eee; padding-top: 15px;">
             Você está recebendo este e-mail porque se inscreveu na nossa Newsletter de Carreiras.<br>
-            Se não deseja mais receber avisos, <a href="${process.env.FRONTEND_URL || 'http://localhost:3000'}/api/newsletter/unsubscribe?email=${encodeURIComponent(email)}">clique aqui para cancelar sua inscrição</a>.
+            Se não deseja mais receber avisos, <a href="${linkDescadastro}">clique aqui para cancelar sua inscrição</a>.
           </p>
         </div>
       `
     };
 
     try {
-      console.log(`Tentando enviar e-mail para SMTP (${email})...`);
       const info = await transporter.sendMail(mailOptions);
-      console.log(`✅ E-mail enviado para ${email}: ${info.messageId}`);
+      console.log(`✅ E-mail enviado: ${info.messageId}`);
     } catch (error) {
-      console.error(`❌ Erro ao enviar para ${email}:`, error.message);
+      console.error("❌ Erro ao enviar aviso de vaga:", error.message);
     }
   });
 

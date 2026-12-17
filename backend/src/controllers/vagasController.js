@@ -1,23 +1,53 @@
 import pool from "../config/db.js";
 import { createPipefyJobRecord, updatePipefyJobRecord, deletePipefyJobRecord } from "../config/pipefy.js";
 import { enviarAvisoNovaVaga } from "../config/mail.js";
+import { idValido, textoObrigatorio, textoOpcional } from "../utils/validacao.js";
+
+// Valida e normaliza o corpo de criação/edição. Retorna { erro } ou { dados }.
+const validarVaga = (body = {}) => {
+  const titulo = textoObrigatorio(body.titulo, 200);
+  const setor = textoObrigatorio(body.setor, 200);
+  const atividades = textoObrigatorio(body.atividades, 20000);
+  if (!titulo) return { erro: "Título é obrigatório (máx. 200 caracteres)." };
+  if (!setor) return { erro: "Setor é obrigatório (máx. 200 caracteres)." };
+  if (!atividades) return { erro: "Descrição é obrigatória (máx. 20000 caracteres)." };
+
+  const opcionais = {};
+  for (const campo of ["requisitos", "competencias", "remuneracao", "experiencia", "funcao", "tipo_emprego", "setores_vaga"]) {
+    const v = textoOpcional(body[campo]);
+    if (v === undefined) return { erro: `Campo "${campo}" inválido.` };
+    opcionais[campo] = v;
+  }
+  // beneficios é NOT NULL no banco
+  const beneficios = textoOpcional(body.beneficios);
+  if (beneficios === undefined) return { erro: 'Campo "beneficios" inválido.' };
+
+  return { dados: { titulo, setor, atividades, beneficios: beneficios ?? "", ...opcionais } };
+};
+
+const erroInterno = (res, contexto, e) => {
+  console.error(`${contexto}:`, e);
+  res.status(500).json({ error: "Erro interno do servidor." });
+};
 
 export const listarVagas = async (req, res) => {
   try {
     const { rows } = await pool.query("SELECT * FROM vagas ORDER BY id DESC");
     res.json({ vagas: rows });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    erroInterno(res, "Erro ao listar vagas", e);
   }
 };
 
 export const criarVaga = async (req, res) => {
   try {
+    const { erro, dados } = validarVaga(req.body);
+    if (erro) return res.status(400).json({ error: erro });
     const { 
       titulo, setor, atividades, requisitos, 
       competencias, remuneracao, beneficios,
       experiencia, funcao, tipo_emprego, setores_vaga
-    } = req.body;
+    } = dados;
     
     // Inserção no banco de dados (Prioridade)
     const { rows } = await pool.query(
@@ -65,22 +95,27 @@ export const criarVaga = async (req, res) => {
     })();
     
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    erroInterno(res, "Erro ao criar vaga", e);
   }
 };
 
 export const editarVaga = async (req, res) => {
   try {
     const { id } = req.params;
+    if (!idValido(id)) return res.status(400).json({ error: "ID inválido." });
+    const { erro, dados } = validarVaga(req.body);
+    if (erro) return res.status(400).json({ error: erro });
     const { 
       titulo, setor, atividades, requisitos, 
       competencias, remuneracao, beneficios,
       experiencia, funcao, tipo_emprego, setores_vaga 
-    } = req.body;
+    } = dados;
+
+    const { rows: current } = await pool.query("SELECT pipefy_record_id FROM vagas WHERE id = $1", [id]);
+    if (current.length === 0) return res.status(404).json({ error: "Vaga não encontrada." });
     
     // --- Sincronização Pipefy ---
     try {
-      const { rows: current } = await pool.query("SELECT pipefy_record_id FROM vagas WHERE id = $1", [id]);
       if (current[0]?.pipefy_record_id) {
         await updatePipefyJobRecord(current[0].pipefy_record_id, { titulo, setor });
       }
@@ -102,17 +137,20 @@ export const editarVaga = async (req, res) => {
     );
     res.json({ ok: true });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    erroInterno(res, "Erro ao editar vaga", e);
   }
 };
 
 export const excluirVaga = async (req, res) => {
   try {
     const { id } = req.params;
+    if (!idValido(id)) return res.status(400).json({ error: "ID inválido." });
+
+    const { rows: current } = await pool.query("SELECT pipefy_record_id FROM vagas WHERE id = $1", [id]);
+    if (current.length === 0) return res.status(404).json({ error: "Vaga não encontrada." });
     
     // --- Sincronização Pipefy ---
     try {
-      const { rows: current } = await pool.query("SELECT pipefy_record_id FROM vagas WHERE id = $1", [id]);
       if (current[0]?.pipefy_record_id) {
         await deletePipefyJobRecord(current[0].pipefy_record_id);
       }
@@ -123,6 +161,6 @@ export const excluirVaga = async (req, res) => {
     await pool.query("DELETE FROM vagas WHERE id = $1", [id]);
     res.json({ ok: true });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    erroInterno(res, "Erro ao excluir vaga", e);
   }
 };
