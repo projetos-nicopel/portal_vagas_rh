@@ -72,6 +72,21 @@ export const initDb = async () => {
         ALTER TABLE vagas ADD COLUMN IF NOT EXISTS pipefy_synced_at TIMESTAMPTZ;
       END $$;
 
+      -- Fila de avisos de nova vaga (um registro por inscrito), processada em segundo plano
+      CREATE TABLE IF NOT EXISTS email_fila (
+        id BIGSERIAL PRIMARY KEY,
+        email TEXT NOT NULL,
+        vaga_titulo TEXT NOT NULL,
+        vaga_setor TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pendente', -- pendente | enviado | erro | cancelado
+        attempts INT NOT NULL DEFAULT 0,
+        last_error TEXT,
+        next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        sent_at TIMESTAMPTZ
+      );
+      CREATE INDEX IF NOT EXISTS email_fila_status_idx ON email_fila (status, next_attempt_at);
+
       CREATE TABLE IF NOT EXISTS newsletter (
         id BIGSERIAL PRIMARY KEY,
         email TEXT UNIQUE NOT NULL,

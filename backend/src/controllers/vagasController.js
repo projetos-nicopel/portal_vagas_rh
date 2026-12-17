@@ -1,7 +1,7 @@
 import pool from "../config/db.js";
 import { deletePipefyJobRecord, pipefyConfigurado, erroRegistroNaoEncontrado } from "../config/pipefy.js";
 import { sincronizarVaga, sincronizarPendentes, marcarPendente } from "../services/pipefySync.js";
-import { enviarAvisoNovaVaga } from "../config/mail.js";
+import { enfileirarAvisoVaga, dispararFila, resumoFila } from "../services/emailFila.js";
 import { idValido, textoObrigatorio, textoOpcional } from "../utils/validacao.js";
 
 // Valida e normaliza o corpo de criação/edição. Retorna { erro } ou { dados }.
@@ -93,11 +93,10 @@ export const criarVaga = async (req, res) => {
     // 2. Email Marketing
     (async () => {
       try {
-        const { rows: inscritos } = await pool.query("SELECT email FROM newsletter");
-        if (inscritos && inscritos.length > 0) {
-          const listaEmails = inscritos.map(row => row.email);
-          console.log(`Disparando email sobre a vaga "${titulo}" para ${listaEmails.length} inscritos.`);
-          await enviarAvisoNovaVaga(listaEmails, titulo, setor);
+        const enfileirados = await enfileirarAvisoVaga(titulo, setor);
+        if (enfileirados > 0) {
+          console.log(`Aviso da vaga ${vagaId} enfileirado para ${enfileirados} inscritos.`);
+          dispararFila();
         }
       } catch (emailError) {
         console.error("Erro assíncrono ao disparar avisos de e-mail:", emailError);
@@ -209,5 +208,14 @@ export const sincronizarPendentesManual = async (req, res) => {
     res.json({ ok: true, ...(await sincronizarPendentes({ limite: 50 })) });
   } catch (e) {
     erroInterno(res, "Erro ao sincronizar pendentes", e);
+  }
+};
+
+// Situação da fila de avisos por e-mail (pendentes, enviados, com erro).
+export const resumoEmails = async (req, res) => {
+  try {
+    res.json(await resumoFila());
+  } catch (e) {
+    erroInterno(res, "Erro ao resumir fila de e-mails", e);
   }
 };

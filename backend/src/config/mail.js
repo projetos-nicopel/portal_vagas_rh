@@ -33,50 +33,39 @@ export const transporter = nodemailer.createTransport({
   logger: process.env.SMTP_DEBUG === 'true'
 });
 
-// Função para enviar os avisos de novas vagas em cópia oculta (BCC)
-export const enviarAvisoNovaVaga = async (listaEmails, tituloVaga, setor) => {
-  if (!listaEmails || listaEmails.length === 0) return;
+export const smtpConfigurado = () => missingVars.length === 0;
 
-  console.log(`Iniciando envio individual para ${listaEmails.length} inscritos...`);
-  
-  // Para cada e-mail, enviamos uma mensagem individual para que possamos personalizar o link de descadastro
+// Envia o aviso de nova vaga a UM inscrito (cada mensagem leva o link de descadastro pessoal).
+// Lança erro se o envio falhar: quem chama (a fila de e-mails) decide quando tentar de novo.
+export const enviarAvisoUmEmail = async (email, tituloVaga, setor) => {
   const baseUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
-  const promises = listaEmails.map(async (email) => {
-    const linkDescadastro = `${baseUrl}/api/newsletter/unsubscribe?email=${encodeURIComponent(email)}&token=${gerarTokenDescadastro(email)}`;
-    const mailOptions = {
-      from: `"Portal de Vagas Nicopel" <${process.env.SMTP_USER || 'no-reply@nicopel.com'}>`,
-      to: email, // Envio direto
-      subject: `Nova Vaga Aberta: ${tituloVaga}`,
-      html: `
-        <div style="font-family: Arial, sans-serif; padding: 20px; color: #333;">
-          <h2 style="color: #000;">Temos uma novidade para você!</h2>
-          <p>Olá,</p>
-          <p>A Nicopel acabou de publicar uma nova oportunidade de carreira que pode ser do seu interesse.</p>
-          
-          <div style="background-color: #f9f9f9; padding: 15px; border-left: 5px solid #b8e900; margin: 20px 0;">
-            <h3 style="margin-top: 0;">${escapeHtml(tituloVaga)}</h3>
-            <p><strong>Departamento:</strong> ${escapeHtml(setor)}</p>
-          </div>
-
-          <p>Acesse o nosso portal para ler as responsabilidades, requisitos e se candidatar pelo Pipefy.</p>
-          <p><a href="${process.env.FRONTEND_URL || 'http://localhost:3000'}/index.html" style="background-color: #b8e900; color: #000; padding: 10px 20px; text-decoration: none; border-radius: 5px; display: inline-block; font-weight: bold;">Ver vagas abertas</a></p>
-
-          <p style="margin-top: 30px; font-size: 11px; color: #777; border-top: 1px solid #eee; padding-top: 15px;">
-            Você está recebendo este e-mail porque se inscreveu na nossa Newsletter de Carreiras.<br>
-            Se não deseja mais receber avisos, <a href="${linkDescadastro}">clique aqui para cancelar sua inscrição</a>.
-          </p>
+  const linkDescadastro = `${baseUrl}/api/newsletter/unsubscribe?email=${encodeURIComponent(email)}&token=${gerarTokenDescadastro(email)}`;
+  const mailOptions = {
+    from: `"Portal de Vagas Nicopel" <${process.env.SMTP_USER || 'no-reply@nicopel.com'}>`,
+    to: email, // Envio direto
+    subject: `Nova Vaga Aberta: ${tituloVaga}`,
+    html: `
+      <div style="font-family: Arial, sans-serif; padding: 20px; color: #333;">
+        <h2 style="color: #000;">Temos uma novidade para você!</h2>
+        <p>Olá,</p>
+        <p>A Nicopel acabou de publicar uma nova oportunidade de carreira que pode ser do seu interesse.</p>
+        
+        <div style="background-color: #f9f9f9; padding: 15px; border-left: 5px solid #b8e900; margin: 20px 0;">
+          <h3 style="margin-top: 0;">${escapeHtml(tituloVaga)}</h3>
+          <p><strong>Departamento:</strong> ${escapeHtml(setor)}</p>
         </div>
-      `
-    };
 
-    try {
-      const info = await transporter.sendMail(mailOptions);
-      console.log(`✅ E-mail enviado: ${info.messageId}`);
-    } catch (error) {
-      console.error("❌ Erro ao enviar aviso de vaga:", error.message);
-    }
-  });
+        <p>Acesse o nosso portal para ler as responsabilidades, requisitos e se candidatar pelo Pipefy.</p>
+        <p><a href="${process.env.FRONTEND_URL || 'http://localhost:3000'}/index.html" style="background-color: #b8e900; color: #000; padding: 10px 20px; text-decoration: none; border-radius: 5px; display: inline-block; font-weight: bold;">Ver vagas abertas</a></p>
 
-  // Aguarda todos os envios (ou falhas individuais)
-  await Promise.all(promises);
+        <p style="margin-top: 30px; font-size: 11px; color: #777; border-top: 1px solid #eee; padding-top: 15px;">
+          Você está recebendo este e-mail porque se inscreveu na nossa Newsletter de Carreiras.<br>
+          Se não deseja mais receber avisos, <a href="${linkDescadastro}">clique aqui para cancelar sua inscrição</a>.
+        </p>
+      </div>
+    `
+  };
+
+  const info = await transporter.sendMail(mailOptions);
+  return info.messageId;
 };
